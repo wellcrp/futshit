@@ -70,8 +70,13 @@ async function saveData(arr) {
 function normalizeName(name) {
     if (!name)
         return '';
-    // remover marcas de confirmação e normalizar
-    return name.replace(/[✓✔✅]/g, '').trim().toLowerCase();
+    // remover marcas de confirmação e diferenças de acento para agrupar variantes do mesmo jogador
+    return name
+        .replace(/[✓✔✅]/g, '')
+        .trim()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
 }
 function parsePlayerLines(listaTexto) {
     return listaTexto
