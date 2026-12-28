@@ -105,7 +105,8 @@ A autenticação do painel é feita no backend e as credenciais ficam configurad
 No painel administrativo:
 - informe a data;
 - informe o campo;
-- cole a lista de jogadores, um por linha.
+- a lista padrão de jogadores já vem preenchida no campo de texto;
+- remova quem não participou e adicione suplentes, um por linha.
 
 O sistema salva a informação em `src/data/jogadoresEscalados.json`.
 
@@ -120,8 +121,9 @@ A página inicial exibe o ranking e calcula:
 
 O administrador também pode:
 - editar uma partida existente;
+- excluir uma partida cadastrada;
 - alterar o campo;
-- alterar a lista de jogadores.
+- editar livremente a lista de jogadores, incluindo suplentes.
 
 ## API disponível
 
@@ -141,8 +143,14 @@ Body esperado:
 }
 ```
 
-### `PUT /api/jogos/:data`
-Atualiza uma partida existente pela data.
+### `GET /api/jogos/:id`
+Retorna uma partida pelo ID.
+
+### `PUT /api/jogos/:id`
+Atualiza uma partida existente pelo ID.
+
+### `DELETE /api/jogos/:id`
+Exclui a partida cadastrada pelo ID.
 
 ### `GET /api/ranking`
 Retorna o ranking calculado com:
@@ -164,6 +172,7 @@ Ele guarda as partidas no formato:
 ```json
 [
   {
+    "id": 1,
     "data": "2026-07-18",
     "campo": "Bordon",
     "lista": [

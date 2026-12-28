@@ -21,6 +21,7 @@ const AUTH_COOKIE_NAME = 'admin_session';
 const AUTH_SECRET = 'secret-key-for-auth-token-change-if-needed';
 
 interface JogoEntry {
+  id: number;
   data: string;
   campo: string;
   lista: string[];
@@ -30,7 +31,24 @@ async function loadData(): Promise<JogoEntry[]> {
   for (const filePath of dataFiles) {
     try {
       const raw = await fs.readFile(filePath, 'utf8');
-      return JSON.parse(raw) as JogoEntry[];
+      const entries = JSON.parse(raw) as Array<Omit<JogoEntry, 'id'> & { id?: number }>;
+      const usedIds = new Set<number>();
+      let nextId = entries.reduce((maxId, entry) =>
+        typeof entry.id === 'number' && Number.isSafeInteger(entry.id) && entry.id > maxId ? entry.id : maxId, 0) + 1;
+      let migrated = false;
+      const jogos = entries.map((entry): JogoEntry => {
+        let id = entry.id;
+        if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || usedIds.has(id)) {
+          while (usedIds.has(nextId)) nextId += 1;
+          id = nextId;
+          nextId += 1;
+          migrated = true;
+        }
+        usedIds.add(id);
+        return { ...entry, id };
+      });
+      if (migrated) await saveData(jogos);
+      return jogos;
     } catch (e) {
       // tenta o próximo arquivo enquanto algum deles não existir
     }
@@ -68,7 +86,7 @@ function requireAuth(req: express.Request, res: express.Response, next: express.
   res.redirect('/login');
 }
 
-async function saveData(arr: any[]) {
+async function saveData(arr: JogoEntry[]) {
   const json = JSON.stringify(arr, null, 2);
 
   for (const filePath of dataFiles) {
@@ -97,6 +115,11 @@ function parsePlayerLines(listaTexto: string) {
     .filter(Boolean);
 }
 
+function parseGameId(value: string) {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 app.post('/api/jogos', async (req, res) => {
   const { data, campo, listaTexto } = req.body as { data?: string; campo?: string; listaTexto?: string };
   if (!data || !campo || !listaTexto) return res.status(400).json({ error: 'Parâmetros inválidos' });
@@ -108,7 +131,8 @@ app.post('/api/jogos', async (req, res) => {
   if (!lista.length) return res.status(400).json({ error: 'Nenhum jogador válido encontrado' });
 
   const arr = await loadData();
-  arr.push({ data, campo: campoValue, lista });
+  const id = arr.reduce((maxId, jogo) => Math.max(maxId, jogo.id), 0) + 1;
+  arr.push({ id, data, campo: campoValue, lista });
   await saveData(arr);
   return res.json({ ok: true });
 });
@@ -118,16 +142,19 @@ app.get('/api/jogos', async (_req, res) => {
   return res.json(arr);
 });
 
-app.get('/api/jogos/:data', async (req, res) => {
-  const { data } = req.params;
+app.get('/api/jogos/:id', async (req, res) => {
+  const id = parseGameId(req.params.id);
+  if (id === null) return res.status(400).json({ error: 'ID inválido' });
   const arr = await loadData();
-  const jogo = arr.find((entry) => entry.data === data);
+  const jogo = arr.find((entry) => entry.id === id);
   if (!jogo) return res.status(404).json({ error: 'Jogo não encontrado' });
+  res.set('Cache-Control', 'no-store');
   return res.json(jogo);
 });
 
-app.put('/api/jogos/:data', async (req, res) => {
-  const { data } = req.params;
+app.put('/api/jogos/:id', async (req, res) => {
+  const id = parseGameId(req.params.id);
+  if (id === null) return res.status(400).json({ error: 'ID inválido' });
   const { campo, listaTexto } = req.body as { campo?: string; listaTexto?: string };
   if (!campo || !listaTexto) return res.status(400).json({ error: 'Parâmetros inválidos' });
 
@@ -138,11 +165,23 @@ app.put('/api/jogos/:data', async (req, res) => {
   if (!lista.length) return res.status(400).json({ error: 'Nenhum jogador válido encontrado' });
 
   const arr = await loadData();
-  const index = arr.findIndex((entry) => entry.data === data);
+  const index = arr.findIndex((entry) => entry.id === id);
   if (index === -1) return res.status(404).json({ error: 'Jogo não encontrado' });
 
   arr[index].campo = campoValue;
   arr[index].lista = lista;
+  await saveData(arr);
+  return res.json({ ok: true });
+});
+
+app.delete('/api/jogos/:id', requireAuth, async (req, res) => {
+  const id = parseGameId(req.params.id);
+  if (id === null) return res.status(400).json({ error: 'ID inválido' });
+  const arr = await loadData();
+  const index = arr.findIndex((entry) => entry.id === id);
+  if (index === -1) return res.status(404).json({ error: 'Jogo não encontrado' });
+
+  arr.splice(index, 1);
   await saveData(arr);
   return res.json({ ok: true });
 });
